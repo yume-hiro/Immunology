@@ -353,3 +353,80 @@ button, .btn-small {
   font-size: 0.85rem;
   color: var(--muted);
 }
+
+
+/* 英字略語テーブル・追加UI */
+.nav-hint {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin: 0.4rem 0 0.25rem;
+}
+
+.tag-link {
+  border: 1px solid #bae6fd;
+  background: #e0f2fe;
+  color: #0369a1;
+  font-weight: bold;
+  padding: 0.2rem 0.6rem;
+}
+
+.tag-link:hover {
+  background: #0284c7;
+  color: #fff;
+}
+
+.acronym-area {
+  margin-top: 1.5rem;
+  background: #f8fafc;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  padding: 1rem;
+}
+
+.acronym-area h3 {
+  margin-top: 0;
+  font-size: 1.05rem;
+  color: var(--primary);
+}
+
+.table-wrap {
+  overflow-x: auto;
+}
+
+.acronym-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 0.9rem;
+  background: #fff;
+}
+
+.acronym-table th,
+.acronym-table td {
+  border: 1px solid var(--border);
+  padding: 0.5rem 0.7rem;
+  text-align: left;
+}
+
+.acronym-table th {
+  background: var(--primary-light);
+  color: var(--primary);
+}
+
+.quiz-kw-row {
+  margin-bottom: 0.5rem;
+  font-size: 0.82rem;
+  color: var(--muted);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.q-kw-badge {
+  background: #f1f5f9;
+  color: #334155;
+  border: 1px solid #cbd5e1;
+  padding: 0.1rem 0.45rem;
+  border-radius: 4px;
+  font-weight: bold;
+}
