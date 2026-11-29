@@ -10,7 +10,7 @@
   <header class="site-header">
     <div class="header-inner">
       <h1 class="site-title"><a href="./">免疫学 講義・演習プラットフォーム</a></h1>
-      <p class="site-subtitle">全35回（各100分）解説・確認クイズ＆キーワード索引</p>
+      <p class="site-subtitle">全35回（各100分）解説・英字略語索引・確認クイズ</p>
     </div>
   </header>
 
@@ -22,7 +22,7 @@
         <input
           type="search"
           id="search-input"
-          placeholder="キーワードで講義を検索（例：TLR4, 補体, MHC, 制御性T細胞, ワクチン...）"
+          placeholder="キーワード・英字略語で講義を検索（例：MHC, TCR, BCR, PAMPs, TLR4, 補体, ワクチン...）"
           autocomplete="off"
         >
         <button type="button" id="clear-search-btn" class="btn-secondary">クリア</button>
@@ -44,15 +44,35 @@
       </div>
 
       <h2 id="lec-title" class="lec-title"></h2>
+      <p class="nav-hint">※キーワードをクリックすると、対応する確認クイズへ移動します。</p>
       <div id="lec-keywords" class="keyword-tags"></div>
 
+      <!-- 英字略語・重要用語テーブル -->
+      <section id="acronym-area" class="acronym-area hidden">
+        <h3>本講義の重要英字略語・用語一覧</h3>
+        <div class="table-wrap">
+          <table class="acronym-table">
+            <thead>
+              <tr>
+                <th>略語</th>
+                <th>英語正式名称</th>
+                <th>日本語訳・意味</th>
+              </tr>
+            </thead>
+            <tbody id="lec-acronyms"></tbody>
+          </table>
+        </div>
+      </section>
+
+      <!-- 講義解説 -->
       <section class="explanation-area">
-        <h3>講義解説</h3>
+        <h3>講義解説（100分講義要旨）</h3>
         <div id="lec-sections"></div>
       </section>
 
+      <!-- 確認クイズ -->
       <section class="quiz-area">
-        <h3>確認クイズ</h3>
+        <h3>確認クイズ（全キーワード対応）</h3>
         <div id="lec-quizzes"></div>
       </section>
     </article>
@@ -74,7 +94,6 @@
     const lectureView = document.getElementById("lecture-view");
     const backToListBtn = document.getElementById("back-to-list-btn");
 
-    // 初期化
     async function init() {
       try {
         const res = await fetch("data/index.json");
@@ -88,7 +107,6 @@
       }
     }
 
-    // URLパラメータ（?id=lec01 または ?id=lec01-q01）による直接表示
     async function handleUrlRouting() {
       const params = new URLSearchParams(window.location.search);
       const targetId = params.get("id");
@@ -96,7 +114,7 @@
         showTocView();
         return;
       }
-      const lecId = targetId.split("-")[0]; // "lec01-q02" -> "lec01"
+      const lecId = targetId.split("-")[0];
       await openLecture(lecId, targetId);
     }
 
@@ -105,14 +123,12 @@
       tocView.classList.remove("hidden");
     }
 
-    // 講義一覧の描画
     function renderLectureList(lectures, keyword = "") {
       if (lectures.length === 0) {
         lectureListEl.innerHTML = `<p class="empty-msg">該当する講義が見つかりませんでした。</p>`;
         return;
       }
 
-      // 部（part）ごとにグループ化
       const grouped = {};
       lectures.forEach(lec => {
         if (!grouped[lec.part]) grouped[lec.part] = [];
@@ -125,7 +141,7 @@
         items.forEach(lec => {
           const matchedKws = keyword
             ? (lec.keywords || []).filter(k => k.toLowerCase().includes(keyword.toLowerCase()))
-            : (lec.keywords || []).slice(0, 5);
+            : (lec.keywords || []).slice(0, 8);
 
           const kwHtml = matchedKws.map(k => `<span class="tag">${escapeHtml(k)}</span>`).join("");
           html += `
@@ -142,7 +158,6 @@
       }
       lectureListEl.innerHTML = html;
 
-      // リンククリックでSPA遷移
       document.querySelectorAll(".lec-link").forEach(a => {
         a.addEventListener("click", async (e) => {
           e.preventDefault();
@@ -153,7 +168,6 @@
       });
     }
 
-    // 個別講義の読み込みと表示
     async function openLecture(lecId, focusId = null) {
       tocView.classList.add("hidden");
       lectureView.classList.remove("hidden");
@@ -161,12 +175,15 @@
       const titleEl = document.getElementById("lec-title");
       const badgeEl = document.getElementById("current-lec-badge");
       const kwEl = document.getElementById("lec-keywords");
+      const acronymArea = document.getElementById("acronym-area");
+      const acronymBody = document.getElementById("lec-acronyms");
       const secEl = document.getElementById("lec-sections");
       const quizEl = document.getElementById("lec-quizzes");
 
       titleEl.textContent = "読み込み中...";
       secEl.innerHTML = "";
       quizEl.innerHTML = "";
+      acronymArea.classList.add("hidden");
 
       try {
         const res = await fetch(`data/${lecId}.json`);
@@ -175,11 +192,42 @@
         }
         const data = await res.json();
 
-        badgeEl.textContent = `第${data.number}回 / ID: ${data.lecture_id}`;
+        badgeEl.textContent = `第${data.number}回 / ID: ${data.lecture_id}（100分）`;
         titleEl.textContent = `第${data.number}回：${data.title}`;
-        kwEl.innerHTML = (data.keywords || [])
-          .map(k => `<span class="tag">${escapeHtml(k)}</span>`)
-          .join("");
+
+        // キーワードタグ（対応クイズへのジャンプ機能付き）
+        const quizzes = data.quizzes || [];
+        kwEl.innerHTML = (data.keywords || []).map(k => {
+          const targetQuiz = quizzes.find(q =>
+            (q.keyword_ref && q.keyword_ref.includes(k)) ||
+            q.question.includes(k) ||
+            q.explanation.includes(k)
+          );
+          if (targetQuiz) {
+            return `<button type="button" class="tag tag-link" data-target="${targetQuiz.quiz_id}" title="${targetQuiz.quiz_id} へ移動">${escapeHtml(k)} →</button>`;
+          }
+          return `<span class="tag">${escapeHtml(k)}</span>`;
+        }).join("");
+
+        kwEl.querySelectorAll(".tag-link").forEach(btn => {
+          btn.addEventListener("click", () => {
+            const qid = btn.dataset.target;
+            history.pushState(null, "", `?id=${qid}`);
+            focusElement(qid);
+          });
+        });
+
+        // 英字略語テーブル描画
+        if (data.acronyms && data.acronyms.length > 0) {
+          acronymArea.classList.remove("hidden");
+          acronymBody.innerHTML = data.acronyms.map(ac => `
+            <tr>
+              <td><strong>${escapeHtml(ac.abbr)}</strong></td>
+              <td>${escapeHtml(ac.full)}</td>
+              <td>${escapeHtml(ac.meaning)}</td>
+            </tr>
+          `).join("");
+        }
 
         // 解説セクション描画
         secEl.innerHTML = (data.sections || []).map(sec => `
@@ -191,13 +239,17 @@
         `).join("");
 
         // クイズ描画
-        quizEl.innerHTML = (data.quizzes || []).map((q, idx) => {
+        quizEl.innerHTML = quizzes.map((q, idx) => {
           const shareUrl = `${window.location.origin}${window.location.pathname}?id=${q.quiz_id}`;
           const issueTitle = encodeURIComponent(`[不具合報告] ${q.quiz_id} (${data.title})`);
           const issueBody = encodeURIComponent(
             `### 対象クイズ\n- 講義ID: ${data.lecture_id}\n- クイズID: ${q.quiz_id}\n- 該当URL: ${shareUrl}\n\n### 不具合の内容・修正案\n（ここに誤字・解説の誤り・修正案をご記入ください）\n`
           );
           const issueUrl = `https://github.com/${GITHUB_REPO}/issues/new?title=${issueTitle}&body=${issueBody}`;
+
+          const kwBadges = (q.keyword_ref || [])
+            .map(kw => `<span class="q-kw-badge">${escapeHtml(kw)}</span>`)
+            .join("");
 
           const choicesHtml = q.choices.map((choice, cIdx) => `
             <label class="choice-item">
@@ -215,6 +267,7 @@
                   <a href="${issueUrl}" target="_blank" rel="noopener" class="btn-small btn-report">不具合を報告</a>
                 </div>
               </div>
+              <div class="quiz-kw-row">対象キーワード：${kwBadges}</div>
               <p class="quiz-question">${escapeHtml(q.question)}</p>
               <div class="quiz-choices">${choicesHtml}</div>
               <button type="button" class="btn-primary check-answer-btn" data-qid="${q.quiz_id}">解答を確認する</button>
@@ -228,13 +281,8 @@
 
         bindQuizEvents();
 
-        // 指定ID（問題・セクション）へスクロール＆ハイライト
         if (focusId && focusId !== lecId) {
-          const targetEl = document.getElementById(focusId);
-          if (targetEl) {
-            targetEl.classList.add("highlight-target");
-            targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
-          }
+          focusElement(focusId);
         } else {
           window.scrollTo({ top: 0, behavior: "smooth" });
         }
@@ -244,8 +292,16 @@
       }
     }
 
+    function focusElement(elementId) {
+      document.querySelectorAll(".highlight-target").forEach(el => el.classList.remove("highlight-target"));
+      const targetEl = document.getElementById(elementId);
+      if (targetEl) {
+        targetEl.classList.add("highlight-target");
+        targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+      }
+    }
+
     function bindQuizEvents() {
-      // 解答判定
       document.querySelectorAll(".check-answer-btn").forEach(btn => {
         btn.addEventListener("click", () => {
           const qid = btn.dataset.qid;
@@ -271,7 +327,6 @@
         });
       });
 
-      // 直リンクURLコピー
       document.querySelectorAll(".copy-url-btn").forEach(btn => {
         btn.addEventListener("click", async () => {
           await navigator.clipboard.writeText(btn.dataset.url);
@@ -282,7 +337,6 @@
       });
     }
 
-    // キーワード検索イベント
     searchInput.addEventListener("input", () => {
       const q = searchInput.value.trim();
       showTocView();
