@@ -1,2 +1,332 @@
-めんえきがく
-men eki gaku
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>免疫学 講義・演習プラットフォーム</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header class="site-header">
+    <div class="header-inner">
+      <h1 class="site-title"><a href="./">免疫学 講義・演習プラットフォーム</a></h1>
+      <p class="site-subtitle">全35回（各100分）解説・確認クイズ＆キーワード索引</p>
+    </div>
+  </header>
+
+  <main class="container">
+    <!-- キーワード検索・講義選択エリア -->
+    <section class="control-panel" aria-label="講義検索と選択">
+      <div class="search-box">
+        <label for="search-input" class="sr-only">キーワード検索</label>
+        <input
+          type="search"
+          id="search-input"
+          placeholder="キーワードで講義を検索（例：TLR4, 補体, MHC, 制御性T細胞, ワクチン...）"
+          autocomplete="off"
+        >
+        <button type="button" id="clear-search-btn" class="btn-secondary">クリア</button>
+      </div>
+      <div id="search-status" class="search-status"></div>
+    </section>
+
+    <!-- 目次一覧ビュー -->
+    <section id="toc-view" class="toc-view">
+      <h2>講義一覧（全35回）</h2>
+      <div id="lecture-list" class="lecture-list">読み込み中...</div>
+    </section>
+
+    <!-- 個別講義・クイズビュー -->
+    <article id="lecture-view" class="lecture-view hidden">
+      <div class="lecture-nav-top">
+        <button type="button" id="back-to-list-btn" class="btn-secondary">← 講義一覧へ戻る</button>
+        <span id="current-lec-badge" class="badge"></span>
+      </div>
+
+      <h2 id="lec-title" class="lec-title"></h2>
+      <div id="lec-keywords" class="keyword-tags"></div>
+
+      <section class="explanation-area">
+        <h3>講義解説</h3>
+        <div id="lec-sections"></div>
+      </section>
+
+      <section class="quiz-area">
+        <h3>確認クイズ</h3>
+        <div id="lec-quizzes"></div>
+      </section>
+    </article>
+  </main>
+
+  <footer class="site-footer">
+    <p>Repository: <a href="https://github.com/yume-hiro/Immunology" target="_blank" rel="noopener">yume-hiro/Immunology</a></p>
+  </footer>
+
+  <script>
+    const GITHUB_REPO = "yume-hiro/Immunology";
+    let indexData = [];
+
+    const searchInput = document.getElementById("search-input");
+    const clearSearchBtn = document.getElementById("clear-search-btn");
+    const searchStatus = document.getElementById("search-status");
+    const tocView = document.getElementById("toc-view");
+    const lectureListEl = document.getElementById("lecture-list");
+    const lectureView = document.getElementById("lecture-view");
+    const backToListBtn = document.getElementById("back-to-list-btn");
+
+    // 初期化
+    async function init() {
+      try {
+        const res = await fetch("data/index.json");
+        if (!res.ok) throw new Error("index.json の読み込みに失敗しました");
+        const json = await res.json();
+        indexData = json.lectures || [];
+        renderLectureList(indexData);
+        await handleUrlRouting();
+      } catch (err) {
+        lectureListEl.innerHTML = `<p class="error-msg">${err.message}</p>`;
+      }
+    }
+
+    // URLパラメータ（?id=lec01 または ?id=lec01-q01）による直接表示
+    async function handleUrlRouting() {
+      const params = new URLSearchParams(window.location.search);
+      const targetId = params.get("id");
+      if (!targetId) {
+        showTocView();
+        return;
+      }
+      const lecId = targetId.split("-")[0]; // "lec01-q02" -> "lec01"
+      await openLecture(lecId, targetId);
+    }
+
+    function showTocView() {
+      lectureView.classList.add("hidden");
+      tocView.classList.remove("hidden");
+    }
+
+    // 講義一覧の描画
+    function renderLectureList(lectures, keyword = "") {
+      if (lectures.length === 0) {
+        lectureListEl.innerHTML = `<p class="empty-msg">該当する講義が見つかりませんでした。</p>`;
+        return;
+      }
+
+      // 部（part）ごとにグループ化
+      const grouped = {};
+      lectures.forEach(lec => {
+        if (!grouped[lec.part]) grouped[lec.part] = [];
+        grouped[lec.part].push(lec);
+      });
+
+      let html = "";
+      for (const [partName, items] of Object.entries(grouped)) {
+        html += `<div class="part-group"><h3 class="part-title">${escapeHtml(partName)}</h3><ul class="lec-cards">`;
+        items.forEach(lec => {
+          const matchedKws = keyword
+            ? (lec.keywords || []).filter(k => k.toLowerCase().includes(keyword.toLowerCase()))
+            : (lec.keywords || []).slice(0, 5);
+
+          const kwHtml = matchedKws.map(k => `<span class="tag">${escapeHtml(k)}</span>`).join("");
+          html += `
+            <li class="lec-card" data-lec-id="${lec.lecture_id}">
+              <div class="lec-card-header">
+                <span class="lec-num">第${lec.number}回 <small>(${lec.lecture_id})</small></span>
+                <a href="?id=${lec.lecture_id}" class="lec-link" data-id="${lec.lecture_id}">${escapeHtml(lec.title)}</a>
+              </div>
+              <div class="lec-card-tags">${kwHtml}</div>
+            </li>
+          `;
+        });
+        html += `</ul></div>`;
+      }
+      lectureListEl.innerHTML = html;
+
+      // リンククリックでSPA遷移
+      document.querySelectorAll(".lec-link").forEach(a => {
+        a.addEventListener("click", async (e) => {
+          e.preventDefault();
+          const id = a.dataset.id;
+          history.pushState(null, "", `?id=${id}`);
+          await openLecture(id, id);
+        });
+      });
+    }
+
+    // 個別講義の読み込みと表示
+    async function openLecture(lecId, focusId = null) {
+      tocView.classList.add("hidden");
+      lectureView.classList.remove("hidden");
+
+      const titleEl = document.getElementById("lec-title");
+      const badgeEl = document.getElementById("current-lec-badge");
+      const kwEl = document.getElementById("lec-keywords");
+      const secEl = document.getElementById("lec-sections");
+      const quizEl = document.getElementById("lec-quizzes");
+
+      titleEl.textContent = "読み込み中...";
+      secEl.innerHTML = "";
+      quizEl.innerHTML = "";
+
+      try {
+        const res = await fetch(`data/${lecId}.json`);
+        if (!res.ok) {
+          throw new Error(`講義データ（data/${lecId}.json）はまだ作成されていません。`);
+        }
+        const data = await res.json();
+
+        badgeEl.textContent = `第${data.number}回 / ID: ${data.lecture_id}`;
+        titleEl.textContent = `第${data.number}回：${data.title}`;
+        kwEl.innerHTML = (data.keywords || [])
+          .map(k => `<span class="tag">${escapeHtml(k)}</span>`)
+          .join("");
+
+        // 解説セクション描画
+        secEl.innerHTML = (data.sections || []).map(sec => `
+          <div id="${sec.sec_id}" class="section-block">
+            <div class="item-meta">ID: <code>${sec.sec_id}</code></div>
+            <h4>${escapeHtml(sec.heading)}</h4>
+            <p>${escapeHtml(sec.body).replace(/\n/g, "<br>")}</p>
+          </div>
+        `).join("");
+
+        // クイズ描画
+        quizEl.innerHTML = (data.quizzes || []).map((q, idx) => {
+          const shareUrl = `${window.location.origin}${window.location.pathname}?id=${q.quiz_id}`;
+          const issueTitle = encodeURIComponent(`[不具合報告] ${q.quiz_id} (${data.title})`);
+          const issueBody = encodeURIComponent(
+            `### 対象クイズ\n- 講義ID: ${data.lecture_id}\n- クイズID: ${q.quiz_id}\n- 該当URL: ${shareUrl}\n\n### 不具合の内容・修正案\n（ここに誤字・解説の誤り・修正案をご記入ください）\n`
+          );
+          const issueUrl = `https://github.com/${GITHUB_REPO}/issues/new?title=${issueTitle}&body=${issueBody}`;
+
+          const choicesHtml = q.choices.map((choice, cIdx) => `
+            <label class="choice-item">
+              <input type="radio" name="${q.quiz_id}" value="${cIdx}">
+              <span>${escapeHtml(choice)}</span>
+            </label>
+          `).join("");
+
+          return `
+            <div id="${q.quiz_id}" class="quiz-card" data-answer="${q.answer_index}">
+              <div class="quiz-header">
+                <span class="quiz-id-label">問題 ${idx + 1}（ID: <code>${q.quiz_id}</code> / 関連: <code>${q.sec_ref || "-"}</code>）</span>
+                <div class="quiz-actions">
+                  <button type="button" class="btn-small copy-url-btn" data-url="${shareUrl}">URLコピー</button>
+                  <a href="${issueUrl}" target="_blank" rel="noopener" class="btn-small btn-report">不具合を報告</a>
+                </div>
+              </div>
+              <p class="quiz-question">${escapeHtml(q.question)}</p>
+              <div class="quiz-choices">${choicesHtml}</div>
+              <button type="button" class="btn-primary check-answer-btn" data-qid="${q.quiz_id}">解答を確認する</button>
+              <div id="result-${q.quiz_id}" class="quiz-result hidden">
+                <p class="result-judge"></p>
+                <p class="result-exp">${escapeHtml(q.explanation)}</p>
+              </div>
+            </div>
+          `;
+        }).join("");
+
+        bindQuizEvents();
+
+        // 指定ID（問題・セクション）へスクロール＆ハイライト
+        if (focusId && focusId !== lecId) {
+          const targetEl = document.getElementById(focusId);
+          if (targetEl) {
+            targetEl.classList.add("highlight-target");
+            targetEl.scrollIntoView({ behavior: "smooth", block: "center" });
+          }
+        } else {
+          window.scrollTo({ top: 0, behavior: "smooth" });
+        }
+      } catch (err) {
+        titleEl.textContent = `第${lecId.replace("lec", "")}回`;
+        secEl.innerHTML = `<p class="error-msg">${err.message}</p>`;
+      }
+    }
+
+    function bindQuizEvents() {
+      // 解答判定
+      document.querySelectorAll(".check-answer-btn").forEach(btn => {
+        btn.addEventListener("click", () => {
+          const qid = btn.dataset.qid;
+          const card = document.getElementById(qid);
+          const correctIdx = Number(card.dataset.answer);
+          const selected = card.querySelector(`input[name="${qid}"]:checked`);
+          const resultBox = document.getElementById(`result-${qid}`);
+          const judgeEl = resultBox.querySelector(".result-judge");
+
+          if (!selected) {
+            alert("選択肢を1つ選んでください。");
+            return;
+          }
+
+          resultBox.classList.remove("hidden", "is-correct", "is-wrong");
+          if (Number(selected.value) === correctIdx) {
+            resultBox.classList.add("is-correct");
+            judgeEl.textContent = "⭕ 正解です！";
+          } else {
+            resultBox.classList.add("is-wrong");
+            judgeEl.textContent = `❌ 不正解です（正解：選択肢 ${correctIdx + 1}）`;
+          }
+        });
+      });
+
+      // 直リンクURLコピー
+      document.querySelectorAll(".copy-url-btn").forEach(btn => {
+        btn.addEventListener("click", async () => {
+          await navigator.clipboard.writeText(btn.dataset.url);
+          const orig = btn.textContent;
+          btn.textContent = "コピー完了!";
+          setTimeout(() => (btn.textContent = orig), 1500);
+        });
+      });
+    }
+
+    // キーワード検索イベント
+    searchInput.addEventListener("input", () => {
+      const q = searchInput.value.trim();
+      showTocView();
+      if (!q) {
+        searchStatus.textContent = "";
+        renderLectureList(indexData);
+        return;
+      }
+      const lower = q.toLowerCase();
+      const filtered = indexData.filter(lec => {
+        const inTitle = lec.title.toLowerCase().includes(lower);
+        const inPart = lec.part.toLowerCase().includes(lower);
+        const inKw = (lec.keywords || []).some(k => k.toLowerCase().includes(lower));
+        return inTitle || inPart || inKw;
+      });
+      searchStatus.textContent = `「${q}」の検索結果：${filtered.length} 件の講義が該当`;
+      renderLectureList(filtered, q);
+    });
+
+    clearSearchBtn.addEventListener("click", () => {
+      searchInput.value = "";
+      searchStatus.textContent = "";
+      showTocView();
+      renderLectureList(indexData);
+    });
+
+    backToListBtn.addEventListener("click", () => {
+      history.pushState(null, "", window.location.pathname);
+      showTocView();
+    });
+
+    window.addEventListener("popstate", handleUrlRouting);
+
+    function escapeHtml(str) {
+      if (str == null) return "";
+      return String(str)
+        .replace(/&/g, "&amp;")
+        .replace(/</g, "&lt;")
+        .replace(/>/g, "&gt;")
+        .replace(/"/g, "&quot;")
+        .replace(/'/g, "&#039;");
+    }
+
+    init();
+  </script>
+</body>
+</html>
